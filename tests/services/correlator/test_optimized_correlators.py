@@ -12,7 +12,7 @@ from series_intro_recognizer.services.correlator.sync_correlator import (
 from series_intro_recognizer.services.offsets_calculator import _longest_sequence_with_gaps
 
 
-@pytest.mark.parametrize('length,second_length', [(128, 168), (139, 179), (256, 256), (128, 32)])
+@pytest.mark.parametrize('length,second_length', [(128, 168), (139, 179), (256, 256), (128, 32), (32, 80)])
 @pytest.mark.parametrize('dtype', [cp.float32, cp.float64])
 def test_async_matches_individual_correlations(length: int, second_length: int, dtype: Any) -> None:
     cfg = Config(rate=128, async_correlator_segment_secs=0.5, min_intro_length_secs=1)
@@ -20,14 +20,25 @@ def test_async_matches_individual_correlations(length: int, second_length: int, 
     a = rng.standard_normal(length).astype(dtype)
     b = rng.standard_normal(second_length).astype(dtype)
     size = cfg.min_segment_length_beats
-    indices = cp.arange((length + size - 1) // size) * size
-    fragments = a[indices[:, None] + cp.arange(size)]
-    correlations = cp.array([cp.correlate(b, fragment, mode='valid') for fragment in fragments])
-    expected = cp.stack((indices, cp.argmax(correlations, axis=1), cp.max(correlations, axis=1)),
-                        axis=-1, dtype=cp.float32)
+    # Build the reference from bounded CPU slices, independently of GPU indexing.
+    a_cpu, b_cpu = cp.asnumpy(a), cp.asnumpy(b)
+    rows = []
+    for start in range(0, len(a_cpu) - size + 1, size):
+        corr = np.correlate(b_cpu, a_cpu[start:start + size], mode='valid')
+        rows.append((start, int(np.argmax(corr)), float(np.max(corr))))
+    expected = np.asarray(rows, dtype=np.float32).reshape(-1, 3)
     actual = correlation_with_async_moving_window(a, b, cfg)
-    np.testing.assert_array_equal(cp.asnumpy(actual[:, :2]), cp.asnumpy(expected[:, :2]))
-    np.testing.assert_allclose(cp.asnumpy(actual[:, 2]), cp.asnumpy(expected[:, 2]), rtol=2e-5, atol=2e-5)
+    np.testing.assert_array_equal(cp.asnumpy(actual[:, :2]), expected[:, :2])
+    np.testing.assert_allclose(cp.asnumpy(actual[:, 2]), expected[:, 2], rtol=2e-5, atol=2e-5)
+
+
+def test_async_does_not_wrap_partial_tail() -> None:
+    cfg = Config(rate=4, async_correlator_segment_secs=1, min_intro_length_secs=1)
+    a = cp.arange(10, dtype=cp.float32)
+    b = cp.array([8, 9, 0, 1, 0, 0, 0], dtype=cp.float32)
+    result = correlation_with_async_moving_window(a, b, cfg)
+    assert result.shape == (2, 3)
+    np.testing.assert_array_equal(cp.asnumpy(result[:, 0]), [0, 4])
 
 
 @pytest.mark.parametrize('dtype', [cp.float32, cp.float64])

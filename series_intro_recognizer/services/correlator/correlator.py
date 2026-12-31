@@ -75,8 +75,10 @@ def _get_best_offsets_pair_by_cluster(
 
 
 def _get_offsets_of_best_match_beat(audio1: GpuFloatArray, audio2: GpuFloatArray, cfg: Config) \
-        -> tuple[GpuFloat, GpuFloat]:
+        -> tuple[GpuFloat, GpuFloat] | None:
     offsets_by_windows = correlation_with_async_moving_window(audio1, audio2, cfg)
+    if offsets_by_windows.shape[0] == 0:
+        return None
     best_match = _get_best_offsets_pair(offsets_by_windows, cfg)
 
     return best_match[0], best_match[1]
@@ -90,7 +92,10 @@ def calculate_correlation(audio1: GpuFloatArray, audio2: GpuFloatArray, cfg: Con
     :param cfg: Config
     :return: CrossCorrelationResult or None
     """
-    best_offset1, best_offset2 = _get_offsets_of_best_match_beat(audio1, audio2, cfg)
+    best_offsets = _get_offsets_of_best_match_beat(audio1, audio2, cfg)
+    if best_offsets is None:
+        return None
+    best_offset1, best_offset2 = best_offsets
 
     truncated_audio1, truncated_audio2, offset1_secs, offset2_secs = \
         align_fragments(best_offset1, best_offset2, audio1, audio2, cfg)

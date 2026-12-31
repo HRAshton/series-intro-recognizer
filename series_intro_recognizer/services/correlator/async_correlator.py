@@ -16,7 +16,10 @@ def _correlation_with_async_moving_window(audio1: GpuFloatArray,
         raise ValueError('audios must not be empty')
 
     size = cfg.min_segment_length_beats
-    num_fragments = (audio1.size + size - 1) // size
+    # Ignore an incomplete tail. CuPy wraps out-of-bounds integer indices.
+    num_fragments = audio1.size // size
+    if num_fragments == 0:
+        return cp.empty((0, 3), dtype=cp.float32)
     indices = cp.arange(num_fragments) * size
     fragments = audio1[indices[:, None] + cp.arange(size)]
 
@@ -46,9 +49,8 @@ def correlation_with_async_moving_window(audio1: GpuFloatArray,
                                          audio2: GpuFloatArray,
                                          cfg: Config) -> GpuStack[GpuFloat, GpuFloat, GpuFloat]:
     """
-    Splits audio1 into fragments of size MIN_SEGMENT_LENGTH_BEATS_GPU and calculates correlation with audio2.
-    Returns a list of tuples (offset1, offset2, corr) containing data about the offset of the most similar fragment
-    of audio2 for each fragment of audio1.
+    Correlates complete fragments of audio1 with audio2. An incomplete trailing
+    fragment is skipped. Returns rows (offset1, offset2, corr) for each fragment.
     :param audio1: ndarray with audio
     :param audio2: ndarray with audio
     :param cfg: configuration

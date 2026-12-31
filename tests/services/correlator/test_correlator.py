@@ -77,10 +77,10 @@ def test_get_best_offsets_pair_uses_best_score_across_tied_lag_clusters() -> Non
     _assert_cupy_row_equal(result, offsets_by_windows[2])
 
 
-def test_integration_returns_none_when_no_correlation() -> None:
+def test_integration_returns_none_when_audio_is_shorter_than_a_fragment() -> None:
     cfg = Config()
     audio1 = cp.random.default_rng(0).random(1000)
-    audio2 = cp.random.default_rng(0).random(1000)
+    audio2 = cp.random.default_rng(1).random(1000)
 
     result = calculate_correlation(audio1, audio2, cfg)
 
