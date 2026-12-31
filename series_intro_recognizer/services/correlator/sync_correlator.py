@@ -1,19 +1,13 @@
 import logging
 
 import cupy as cp  # type: ignore
+from cupyx.scipy.fft import next_fast_len  # type: ignore
 
 from series_intro_recognizer.config import Config
 from series_intro_recognizer.helpers.telemetry import telemetry
-from series_intro_recognizer.tp.tp import GpuFloatArray, GpuStack, GpuInt
+from series_intro_recognizer.tp.tp import GpuFloatArray, GpuStack
 
 logger = logging.getLogger(__name__)
-
-
-def _create_fragments(audio: GpuFloatArray, num_frames: GpuInt, cfg: Config) -> GpuFloatArray:
-    start_indices = cp.arange(num_frames) * cfg.precision_beats
-    fragment_indices = start_indices[:, None] + cp.arange(cfg.precision_beats)
-    fragments = audio[fragment_indices]
-    return fragments
 
 
 def _normalize_fragments(fragments: GpuFloatArray) -> GpuFloatArray:
@@ -35,21 +29,23 @@ def _correlation_with_sync_moving_window(audio1: GpuFloatArray, audio2: GpuFloat
 
     num_frames = audio1.shape[0] // cfg.precision_beats
 
-    # Create arrays for fragments
-    fragments1 = _create_fragments(audio1, num_frames, cfg)
-    fragments2 = _create_fragments(audio2, num_frames, cfg)
-
-    # Normalize fragments
-    normalized_fragments1 = _normalize_fragments(fragments1)
-    normalized_fragments2 = _normalize_fragments(fragments2)
-
-    # Calculate correlations and find maximum values
-    max_correlations = cp.array([cp.max(cp.correlate(norm_frag1, norm_frag2, mode='full'))
-                                 for norm_frag1, norm_frag2
-                                 in zip(normalized_fragments1, normalized_fragments2)])
-
-    # Combine offsets and maximum correlation values
     offsets = cp.arange(num_frames) * cfg.precision_beats
+    if num_frames == 0:
+        return cp.empty((0, 2), dtype=cp.float32)
+
+    size = cfg.precision_beats
+    nfft = next_fast_len(2 * size - 1)
+    peaks = []
+    # Bound temporary FFT storage for long aligned recordings.
+    for start in range(0, num_frames, 8):
+        indices = offsets[start:start + 8, None] + cp.arange(size)
+        fragments1 = _normalize_fragments(audio1[indices])
+        fragments2 = _normalize_fragments(audio2[indices])
+        corr = cp.fft.irfft(cp.fft.rfft(fragments1, n=nfft, axis=-1) *
+                            cp.fft.rfft(fragments2[:, ::-1], n=nfft, axis=-1), n=nfft, axis=-1)
+        peaks.append(cp.max(corr[:, :2 * size - 1], axis=-1))
+
+    max_correlations = cp.concatenate(peaks)
     results = cp.stack((offsets, max_correlations), axis=-1, dtype=cp.float32)
 
     return results
