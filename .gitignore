@@ -1,4 +1,5 @@
 # project-specific
+.tmp/
 .idea/
 correlations/
 offsets/
