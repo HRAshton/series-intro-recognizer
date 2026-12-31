@@ -46,3 +46,18 @@ its stale record in GitHub's runner settings. Never commit or print tokens.
 
 Persistent self-hosted runners must only execute trusted pull-request code:
 untrusted code can access runner-local credentials and GPU host resources.
+
+## CI checks
+
+Pull requests and pushes to master run type checking and CPU-only tests on
+GitHub-hosted runners for Python 3.12 through 3.15. The CUDA runner executes
+the full test suite on 3.12 and 3.15. Coverage reports are generated on 3.15.
+The pip download cache is keyed by Python version and requirements files.
+
+The [weekly compatibility workflow](../../.github/workflows/gpu-compatibility.yml)
+runs the full GPU matrix on Mondays at 03:43 UTC. Releases also require the
+full matrix. To run it manually, dispatch the Checks workflow with
+`full-gpu-matrix` enabled.
+
+The file-offset integration tests use smaller synthetic waveforms. The
+untrimmed integration test retains the default sample rate.
