@@ -23,10 +23,10 @@ pushes the version tag, publishes the built files with PyPI Trusted Publishing,
 and creates a GitHub release with generated notes. If there are no release
 commits, it exits without publishing.
 
-If publishing fails after the tag is pushed, run the workflow manually from
-`master` with `retry_tag` set to that tag. This rebuilds and publishes the
-tagged commit. If PyPI already accepted the files, rerun the failed GitHub
-release job instead of publishing again.
+If publishing fails after the tag is pushed, use **Re-run failed jobs** on
+the original GitHub Actions run. It retains the original commit and build
+artifact. If PyPI already accepted the files, rerun the failed GitHub release
+job only. Avoid rerunning all jobs after a tag has been created.
 
 The PyPI trusted publisher must point to `release.yml` and the GitHub
 environment `release`. The CUDA checks require a suitable self-hosted runner.
