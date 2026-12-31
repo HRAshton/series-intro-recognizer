@@ -1,4 +1,5 @@
 import cupy as cp  # type: ignore
+from cupyx.scipy.fft import next_fast_len  # type: ignore
 
 from series_intro_recognizer.config import Config
 from series_intro_recognizer.helpers.telemetry import telemetry
@@ -11,17 +12,32 @@ def _correlation_with_async_moving_window(audio1: GpuFloatArray,
     if cp.get_array_module(audio1) != cp or cp.get_array_module(audio2) != cp:
         raise ValueError('audios must be on GPU')
 
-    num_fragments = (audio1.shape[0] + cfg.min_segment_length_beats - 1) // cfg.min_segment_length_beats
+    if audio1.size == 0 or audio2.size == 0:
+        raise ValueError('audios must not be empty')
 
-    indices = cp.arange(num_fragments) * cfg.min_segment_length_beats
-    fragments = audio1[indices[:, None] + cp.arange(cfg.min_segment_length_beats)]
+    size = cfg.min_segment_length_beats
+    num_fragments = (audio1.size + size - 1) // size
+    indices = cp.arange(num_fragments) * size
+    fragments = audio1[indices[:, None] + cp.arange(size)]
 
-    corr_per_fragment = cp.array([cp.correlate(audio2, fragment, mode='valid') for fragment in fragments])
+    # The second audio has the same FFT for every fragment. Match the padding
+    # and convolution order used by CuPy's correlate.
+    nfft = next_fast_len(audio2.size + size - 1) if audio2.size >= size else None
+    spectrum = cp.fft.rfft(audio2, n=nfft) if nfft is not None else None
+    positions, peaks = [], []
+    for fragment in fragments:
+        if spectrum is None:
+            corr = cp.correlate(audio2, fragment, mode='valid')
+        else:
+            product = spectrum * cp.fft.rfft(fragment[::-1], n=nfft)
+            corr = cp.fft.irfft(product, n=nfft)[size - 1:audio2.size]
+        positions.append(cp.argmax(corr))
+        peaks.append(cp.max(corr))
+        del corr
+        if spectrum is not None:
+            del product
 
-    audio2_offsets = cp.argmax(corr_per_fragment, axis=1)
-    corr_peaks_per_fragment = cp.max(corr_per_fragment, axis=1)
-
-    offsets = cp.stack((indices, audio2_offsets, corr_peaks_per_fragment), axis=-1, dtype=cp.float32)
+    offsets = cp.stack((indices, cp.stack(positions), cp.stack(peaks)), axis=-1, dtype=cp.float32)
 
     return offsets
 
