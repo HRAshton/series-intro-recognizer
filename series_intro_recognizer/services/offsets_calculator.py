@@ -4,6 +4,7 @@ import cupy as cp  # type: ignore
 
 from series_intro_recognizer.config import Config
 from series_intro_recognizer.helpers.telemetry import telemetry
+from series_intro_recognizer.services.offset_scan import longest_sequence_with_gaps
 from series_intro_recognizer.tp.tp import GpuFloatArray, GpuFloat
 
 logger = logging.getLogger(__name__)
@@ -25,39 +26,8 @@ def _longest_sequence_with_gaps(
         min_continuous_length: int,
         max_ignored_trailing_length: int) -> tuple[int, int]:
     """Find the longest qualifying run on CPU, allowing short gaps."""
-    values = cp.asnumpy(arr)
-    start = end = before_end = best_start = best_end = -1
-    run = max_run = before_max = last_run = gap = 0
-
-    def candidate() -> tuple[int, int]:
-        if max_ignored_trailing_length > 0 and before_end >= start and last_run <= max_ignored_trailing_length:
-            return before_end, before_max
-        return end, max_run
-
-    for i, value in enumerate(values):
-        if value:
-            if start == -1:
-                start = i
-            if gap > 0:
-                before_end, before_max, run = end, max_run, 0
-            end = i
-            run += 1
-            last_run = run
-            max_run = max(max_run, run)
-            gap = 0
-        elif start != -1:
-            run = 0
-            gap += 1
-            if gap > max_gap_length:
-                ce, cm = candidate()
-                if cm >= min_continuous_length and (best_start == -1 or ce - start > best_end - best_start):
-                    best_start, best_end = start, ce
-                start = end = before_end = -1
-                run = max_run = before_max = last_run = gap = 0
-    ce, cm = candidate()
-    if start != -1 and cm >= min_continuous_length and ce - start > best_end - best_start:
-        best_start, best_end = start, ce
-    return int(best_start), int(best_end)
+    return longest_sequence_with_gaps(cp.asnumpy(arr), max_gap_length, min_continuous_length,
+                                      max_ignored_trailing_length)
 
 
 def _find_offsets(corr_values: GpuFloatArray, cfg: Config) -> tuple[int, int] | None:
