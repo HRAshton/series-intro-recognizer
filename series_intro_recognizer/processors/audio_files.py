@@ -7,7 +7,10 @@ import numpy as np
 import soundfile as sf  # type: ignore
 
 from series_intro_recognizer.config import Config
-from series_intro_recognizer.processors.audio_samples import recognise_from_audio_samples
+from series_intro_recognizer.backends.interface import CorrelationBackend
+from series_intro_recognizer.processors.audio_samples import (
+    recognise_from_audio_samples, recognise_from_audio_samples_with_backend,
+)
 from series_intro_recognizer.tp.interval import Interval
 
 logger = logging.getLogger(__name__)
@@ -51,6 +54,13 @@ def recognise_from_audio_files(files: Iterator[AudioFile], cfg: Config) -> list[
     return results
 
 
+def recognise_from_audio_files_with_backend[AudioT](
+    files: Iterator[AudioFile], cfg: Config, backend: CorrelationBackend[AudioT],
+) -> list[Interval]:
+    """Recognise files using an explicitly selected correlation backend."""
+    return recognise_from_audio_samples_with_backend(map(lambda file: _load(file, None, None, cfg), files), cfg, backend)
+
+
 def recognise_from_audio_files_with_offsets(files: Iterator[tuple[AudioFile, float | None, float | None]],
                                             cfg: Config) -> list[Interval]:
     """
@@ -64,3 +74,11 @@ def recognise_from_audio_files_with_offsets(files: Iterator[tuple[AudioFile, flo
     audio_samples_iter = map(lambda file_data: _load(file_data[0], file_data[1], file_data[2], cfg), files)
     results = recognise_from_audio_samples(audio_samples_iter, cfg)
     return results
+
+
+def recognise_from_audio_files_with_offsets_and_backend[AudioT](
+    files: Iterator[tuple[AudioFile, float | None, float | None]], cfg: Config, backend: CorrelationBackend[AudioT],
+) -> list[Interval]:
+    """Recognise cropped files; returned offsets are relative to each crop."""
+    audio = map(lambda item: _load(item[0], item[1], item[2], cfg), files)
+    return recognise_from_audio_samples_with_backend(audio, cfg, backend)
