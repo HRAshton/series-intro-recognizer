@@ -8,110 +8,6 @@ from series_intro_recognizer.tp.tp import GpuFloatArray, GpuFloat
 
 logger = logging.getLogger(__name__)
 
-_LONGEST_SEQUENCE_WITH_GAPS_KERNEL = cp.RawKernel(
-    code=r'''
-    extern "C" __global__
-    void longest_sequence_with_gaps(
-        const bool* arr,
-        const int n,
-        const int max_gap_length,
-        const int min_continuous_length,
-        const int max_ignored_trailing_length,
-        int* out_start,
-        int* out_end
-    ) {
-        if (blockIdx.x != 0 || threadIdx.x != 0) {
-            return;
-        }
-
-        int current_start = -1;
-        int current_end = -1;
-        int current_positive_run = 0;
-        int current_max_positive_run = 0;
-        int current_max_positive_run_before_last_run = 0;
-        int current_end_before_last_run = -1;
-        int last_positive_run_length = 0;
-        int longest_start = -1;
-        int longest_end = -1;
-        int gap_length = 0;
-
-        for (int i = 0; i < n; i++) {
-            if (arr[i]) {
-                if (current_start == -1) {
-                    current_start = i;
-                }
-                if (gap_length > 0) {
-                    current_end_before_last_run = current_end;
-                    current_max_positive_run_before_last_run = current_max_positive_run;
-                    current_positive_run = 0;
-                }
-                current_end = i;
-                current_positive_run++;
-                last_positive_run_length = current_positive_run;
-                if (current_positive_run > current_max_positive_run) {
-                    current_max_positive_run = current_positive_run;
-                }
-                gap_length = 0;
-            } else if (current_start != -1) {
-                current_positive_run = 0;
-                gap_length++;
-                if (gap_length > max_gap_length) {
-                    int candidate_end = current_end;
-                    int candidate_max_positive_run = current_max_positive_run;
-                    if (
-                        max_ignored_trailing_length > 0
-                        && current_end_before_last_run >= current_start
-                        && last_positive_run_length <= max_ignored_trailing_length
-                    ) {
-                        candidate_end = current_end_before_last_run;
-                        candidate_max_positive_run = current_max_positive_run_before_last_run;
-                    }
-                    if (
-                        candidate_max_positive_run >= min_continuous_length
-                        && ((longest_start == -1) || (candidate_end - current_start > longest_end - longest_start))
-                    ) {
-                        longest_start = current_start;
-                        longest_end = candidate_end;
-                    }
-                    current_start = -1;
-                    current_end = -1;
-                    current_positive_run = 0;
-                    current_max_positive_run = 0;
-                    current_max_positive_run_before_last_run = 0;
-                    current_end_before_last_run = -1;
-                    last_positive_run_length = 0;
-                    gap_length = 0;
-                }
-            }
-        }
-
-        int candidate_end = current_end;
-        int candidate_max_positive_run = current_max_positive_run;
-        if (
-            max_ignored_trailing_length > 0
-            && current_end_before_last_run >= current_start
-            && last_positive_run_length <= max_ignored_trailing_length
-        ) {
-            candidate_end = current_end_before_last_run;
-            candidate_max_positive_run = current_max_positive_run_before_last_run;
-        }
-        if (
-            (current_start != -1)
-            && candidate_max_positive_run >= min_continuous_length
-            && (candidate_end - current_start > longest_end - longest_start)
-        ) {
-            longest_start = current_start;
-            longest_end = candidate_end;
-        }
-
-        out_start[0] = longest_start;
-        out_end[0] = longest_end;
-    }
-    ''',
-    name='longest_sequence_with_gaps',
-)
-
-
 def _get_threshold(corr_values: GpuFloatArray) -> GpuFloat | None:
     max_limit = cp.mean(corr_values) + 2 * cp.std(corr_values)
     filtered = corr_values[corr_values < max_limit]
@@ -128,19 +24,40 @@ def _longest_sequence_with_gaps(
         max_gap_length: int,
         min_continuous_length: int,
         max_ignored_trailing_length: int) -> tuple[int, int]:
-    n = int(arr.size)
-    if n == 0:
-        return -1, -1
+    """Find the longest qualifying run on CPU, allowing short gaps."""
+    values = cp.asnumpy(arr)
+    start = end = before_end = best_start = best_end = -1
+    run = max_run = before_max = last_run = gap = 0
 
-    out_start = cp.empty(1, dtype=cp.int32)
-    out_end = cp.empty(1, dtype=cp.int32)
-    _LONGEST_SEQUENCE_WITH_GAPS_KERNEL(
-        (1,),
-        (1,),
-        (arr, n, max_gap_length, min_continuous_length, max_ignored_trailing_length, out_start, out_end),
-    )
+    def candidate() -> tuple[int, int]:
+        if max_ignored_trailing_length > 0 and before_end >= start and last_run <= max_ignored_trailing_length:
+            return before_end, before_max
+        return end, max_run
 
-    return int(out_start[0]), int(out_end[0])
+    for i, value in enumerate(values):
+        if value:
+            if start == -1:
+                start = i
+            if gap > 0:
+                before_end, before_max, run = end, max_run, 0
+            end = i
+            run += 1
+            last_run = run
+            max_run = max(max_run, run)
+            gap = 0
+        elif start != -1:
+            run = 0
+            gap += 1
+            if gap > max_gap_length:
+                ce, cm = candidate()
+                if cm >= min_continuous_length and (best_start == -1 or ce - start > best_end - best_start):
+                    best_start, best_end = start, ce
+                start = end = before_end = -1
+                run = max_run = before_max = last_run = gap = 0
+    ce, cm = candidate()
+    if start != -1 and cm >= min_continuous_length and ce - start > best_end - best_start:
+        best_start, best_end = start, ce
+    return int(best_start), int(best_end)
 
 
 def _find_offsets(corr_values: GpuFloatArray, cfg: Config) -> tuple[int, int] | None:
