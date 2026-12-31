@@ -25,8 +25,10 @@ commits, it exits without publishing.
 
 If publishing fails after the tag is pushed, use **Re-run failed jobs** on
 the original GitHub Actions run. It retains the original commit and build
-artifact. If PyPI already accepted the files, rerun the failed GitHub release
-job only. Avoid rerunning all jobs after a tag has been created.
+artifact. Before uploading, the publish job verifies the SHA-256 of each
+existing PyPI file against that artifact and uploads only missing files.
+A mismatch fails the job. If PyPI already accepted the files, rerun the failed
+GitHub release job only. Avoid rerunning all jobs after a tag has been created.
 
 The PyPI trusted publisher must point to `release.yml` and the GitHub
 environment `release`. The CUDA checks require a suitable self-hosted runner.

@@ -109,8 +109,63 @@ jobs:
         with:
           name: python-distribution
           path: dist/
+      - name: Verify existing PyPI files
+        id: verify
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          version=${RELEASE_TAG#v}
+          metadata="$RUNNER_TEMP/pypi-release.json"
+          entries="$RUNNER_TEMP/pypi-files.tsv"
+          status=$(curl --silent --show-error --location --retry 3 --connect-timeout 10 \
+            --max-time 60 --output "$metadata" --write-out '%{http_code}' \
+            "https://pypi.org/pypi/series-intro-recognizer/$version/json")
+
+          declare -A existing=()
+          case "$status" in
+            404) ;;
+            200)
+              jq -e '(.urls | type == "array") and
+                all(.urls[]; (.filename | type == "string") and
+                  (.digests.sha256 | type == "string" and test("^[0-9a-f]{64}$")))' \
+                "$metadata" >/dev/null
+              jq -r '.urls[] | [.filename, .digests.sha256] | @tsv' "$metadata" > "$entries"
+              while IFS=$'\t' read -r filename expected; do
+                [[ "$filename" =~ ^[A-Za-z0-9_.+-]+$ && -f "dist/$filename" ]] || {
+                  echo "PyPI contains a file absent from the build artifact"
+                  exit 1
+                }
+                actual=$(sha256sum -- "dist/$filename")
+                [[ "${actual%% *}" == "$expected" ]] || {
+                  echo "SHA-256 mismatch for $filename"
+                  exit 1
+                }
+                existing["$filename"]=1
+              done < "$entries"
+              ;;
+            *) echo "PyPI metadata request failed with HTTP $status"; exit 1 ;;
+          esac
+
+          mkdir upload-dist
+          shopt -s nullglob
+          files=(dist/*)
+          (( ${#files[@]} > 0 )) || { echo "Build artifact is empty"; exit 1; }
+          upload=false
+          for file in "${files[@]}"; do
+            filename=${file##*/}
+            [[ -f "$file" && "$filename" =~ ^[A-Za-z0-9_.+-]+$ ]] || exit 1
+            if [[ -z "${existing[$filename]:-}" ]]; then
+              cp -- "$file" upload-dist/
+              upload=true
+            fi
+          done
+          printf 'upload=%s\n' "$upload" >> "$GITHUB_OUTPUT"
       - name: Publish to PyPI
+        if: steps.verify.outputs.upload == 'true'
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+        with:
+          packages-dir: upload-dist/
 
   github-release:
     needs: [plan, publish]
