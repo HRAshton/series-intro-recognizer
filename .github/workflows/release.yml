@@ -1,53 +1,184 @@
-name: Master Checks (and Deploy)
+name: Publish to PyPI
 
 on:
-  push:
-    branches: [ master ]
+  schedule:
+    - cron: "17 9 * * 4"
   workflow_dispatch:
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
+
+concurrency:
+  group: pypi-release
+  cancel-in-progress: false
 
 jobs:
-  checks:
-    uses: ./.github/workflows/checks.yml
-
-  tag-and-publish:
-    name: Tag and Publish to PyPI
-    needs: checks
+  plan:
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
-    environment: release
-
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-
-      - name: Bump version and push tag
-        id: tag_version
-        uses: mathieudutour/github-tag-action@a22cf08638b34d5badda920f9daf6e72c477b07b
+          persist-credentials: false
+      - name: Calculate next version
+        id: version
+        uses: mathieudutour/github-tag-action@af99e60ce8132224b8e6ebab5023449fe256ed46 # v7.0.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Checkout new tag
-        if: steps.tag_version.outputs.new_tag != ''
+          release_branches: master
+          commit_analyzer_preset: conventionalcommits
+          default_bump: "false"
+          fetch_all_tags: true
+          dry_run: true
+      - name: Determine release
+        id: plan
+        env:
+          NEXT_TAG: ${{ steps.version.outputs.new_tag }}
+          PREVIOUS_TAG: ${{ steps.version.outputs.previous_tag }}
         run: |
-          git fetch --tags
-          git checkout ${{ steps.tag_version.outputs.new_tag }}
+          pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          [[ -z "$NEXT_TAG" || "$NEXT_TAG" =~ $pattern ]] || { echo "Invalid version tag"; exit 1; }
+          if [[ -n "$NEXT_TAG" ]]; then
+            git merge-base --is-ancestor "refs/tags/$PREVIOUS_TAG^{commit}" HEAD || {
+              echo "Previous release tag is not reachable from master"
+              exit 1
+            }
+          fi
+          printf 'tag=%s\n' "$NEXT_TAG" >> "$GITHUB_OUTPUT"
 
-      - name: Set up Python
-        if: steps.tag_version.outputs.new_tag != ''
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+  checks:
+    needs: plan
+    if: needs.plan.outputs.tag != ''
+    uses: ./.github/workflows/checks.yml
+
+  build:
+    needs: [plan, checks]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          python-version: "3.15"
-
-      - name: Build package
-        if: steps.tag_version.outputs.new_tag != ''
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set local version tag
+        env:
+          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+        run: git tag "$RELEASE_TAG"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.14"
+      - name: Build and verify distribution
+        env:
+          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
         run: |
-          python -m pip install --upgrade pip build
+          python -m pip install --upgrade pip build twine
           python -m build
+          python -m twine check dist/*
+          python -m pip install --no-deps dist/*.whl
+          python -c "import os, importlib.metadata as m; assert m.version('series-intro-recognizer') == os.environ['RELEASE_TAG'][1:]"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: python-distribution
+          path: dist/
+          if-no-files-found: error
 
+  tag:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Push release tag
+        env:
+          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          git tag "$RELEASE_TAG"
+          git push origin "refs/tags/$RELEASE_TAG"
+
+  publish:
+    needs: [plan, build, tag]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: python-distribution
+          path: dist/
+      - name: Verify existing PyPI files
+        id: verify
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          version=${RELEASE_TAG#v}
+          metadata="$RUNNER_TEMP/pypi-release.json"
+          entries="$RUNNER_TEMP/pypi-files.tsv"
+          status=$(curl --silent --show-error --location --retry 3 --connect-timeout 10 \
+            --max-time 60 --output "$metadata" --write-out '%{http_code}' \
+            "https://pypi.org/pypi/series-intro-recognizer/$version/json")
+
+          declare -A existing=()
+          case "$status" in
+            404) ;;
+            200)
+              jq -e '(.urls | type == "array") and
+                all(.urls[]; (.filename | type == "string") and
+                  (.digests.sha256 | type == "string" and test("^[0-9a-f]{64}$")))' \
+                "$metadata" >/dev/null
+              jq -r '.urls[] | [.filename, .digests.sha256] | @tsv' "$metadata" > "$entries"
+              while IFS=$'\t' read -r filename expected; do
+                [[ "$filename" =~ ^[A-Za-z0-9_.+-]+$ && -f "dist/$filename" ]] || {
+                  echo "PyPI contains a file absent from the build artifact"
+                  exit 1
+                }
+                actual=$(sha256sum -- "dist/$filename")
+                [[ "${actual%% *}" == "$expected" ]] || {
+                  echo "SHA-256 mismatch for $filename"
+                  exit 1
+                }
+                existing["$filename"]=1
+              done < "$entries"
+              ;;
+            *) echo "PyPI metadata request failed with HTTP $status"; exit 1 ;;
+          esac
+
+          mkdir upload-dist
+          shopt -s nullglob
+          files=(dist/*)
+          (( ${#files[@]} > 0 )) || { echo "Build artifact is empty"; exit 1; }
+          upload=false
+          for file in "${files[@]}"; do
+            filename=${file##*/}
+            [[ -f "$file" && "$filename" =~ ^[A-Za-z0-9_.+-]+$ ]] || exit 1
+            if [[ -z "${existing[$filename]:-}" ]]; then
+              cp -- "$file" upload-dist/
+              upload=true
+            fi
+          done
+          printf 'upload=%s\n' "$upload" >> "$GITHUB_OUTPUT"
       - name: Publish to PyPI
-        if: steps.tag_version.outputs.new_tag != ''
+        if: steps.verify.outputs.upload == 'true'
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+        with:
+          packages-dir: upload-dist/
+
+  github-release:
+    needs: [plan, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --verify-tag --generate-notes
+          fi
