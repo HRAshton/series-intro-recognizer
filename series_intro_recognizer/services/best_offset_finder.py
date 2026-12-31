@@ -41,7 +41,7 @@ def _best_cluster(data: np.ndarray[Any, np.dtype[np.float64]]) -> np.ndarray[Any
     kmeans = KMeans(n_clusters=best_k, random_state=0).fit(data)
     labels = kmeans.labels_
 
-    clusters = [data[labels == i] for i in range(best_k)]
+    clusters: list[np.ndarray[Any, np.dtype[np.float64]]] = [data[labels == i] for i in range(best_k)]
 
     max_cluster_size = max(len(cluster) for cluster in clusters)
     largest_clusters = [cluster

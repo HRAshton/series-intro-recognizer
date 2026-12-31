@@ -2,17 +2,32 @@ name: Checks
 
 on:
   workflow_call:
+    inputs:
+      full-gpu-matrix:
+        type: boolean
+        default: false
   workflow_dispatch:
+    inputs:
+      full-gpu-matrix:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+env:
+  OMP_NUM_THREADS: "1"
+  OPENBLAS_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+
 jobs:
-  test-and-check:
-    runs-on: cuda
+  python-checks:
+    name: Python checks (${{ matrix.python-version }})
+    runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        python-version: ["3.12", "3.13", "3.14"]
+        python-version: ["3.12", "3.13", "3.14", "3.15"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -21,18 +36,55 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
 
       - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt cupy-cuda12x
+
+      - name: Run mypy
+        run: python -m mypy --strict --python-version "${{ matrix.python-version }}" series_intro_recognizer tests
+
+      - name: Run CPU-only tests
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt -r requirements-dev.txt
-          pip install cupy-cuda12x
+          python -m pytest -o 'addopts=' \
+            tests/helpers/test_cached_iterator.py \
+            tests/services/test_best_offset_finder.py \
+            tests/services/test_interval_improver.py
 
-      - name: Run mypy (strict mode)
-        run: mypy --strict series_intro_recognizer tests
+  gpu-tests:
+    name: GPU tests (${{ matrix.python-version }})
+    needs: python-checks
+    runs-on: cuda
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ${{ fromJSON(inputs.full-gpu-matrix && '["3.12","3.13","3.14","3.15"]' || '["3.12","3.15"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - name: Run tests with coverage
-        run: pytest
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt cupy-cuda12x
+
+      - name: Run tests
+        run: |
+          if [[ "${{ matrix.python-version }}" == "3.15" ]]; then
+            python -m pytest
+          else
+            python -m pytest -o 'addopts='
+          fi
 
   build-package:
     name: Build distribution (Python 3.15)
@@ -46,8 +98,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.15"
+          cache: pip
+          cache-dependency-path: pyproject.toml
 
       - name: Build package
         run: |
-          python -m pip install --upgrade pip build
+          python -m pip install build
           python -m build

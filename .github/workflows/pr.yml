@@ -25,3 +25,18 @@ jobs:
 
   checks:
     uses: ./.github/workflows/checks.yml
+
+  qualification:
+    name: Qualification
+    if: ${{ always() }}
+    needs: [title, checks]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify required checks
+        env:
+          TITLE_RESULT: ${{ needs.title.result }}
+          CHECKS_RESULT: ${{ needs.checks.result }}
+        run: |
+          echo "PR title: $TITLE_RESULT"
+          echo "Python, GPU and build checks: $CHECKS_RESULT"
+          [[ "$TITLE_RESULT" == success && "$CHECKS_RESULT" == success ]]
