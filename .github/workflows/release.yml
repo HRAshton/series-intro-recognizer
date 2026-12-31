@@ -29,11 +29,45 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          persist-credentials: false
+      - name: Calculate next version
+        id: version
+        if: ${{ !inputs.retry_tag }}
+        uses: mathieudutour/github-tag-action@af99e60ce8132224b8e6ebab5023449fe256ed46 # v7.0.0
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          release_branches: master
+          commit_analyzer_preset: conventionalcommits
+          default_bump: "false"
+          fetch_all_tags: true
+          dry_run: true
       - name: Determine release
         id: plan
         env:
           RETRY_TAG: ${{ inputs.retry_tag }}
-        run: python .github/scripts/release_plan.py
+          NEXT_TAG: ${{ steps.version.outputs.new_tag }}
+          PREVIOUS_TAG: ${{ steps.version.outputs.previous_tag }}
+        run: |
+          pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          if [[ -n "$RETRY_TAG" ]]; then
+            [[ "$RETRY_TAG" =~ $pattern ]] || { echo "Invalid stable tag"; exit 1; }
+            sha=$(git rev-parse --verify "refs/tags/$RETRY_TAG^{commit}")
+            git merge-base --is-ancestor "$sha" HEAD || { echo "Tag is not reachable from master"; exit 1; }
+            tag=$RETRY_TAG
+            retry=true
+          else
+            [[ -z "$NEXT_TAG" || "$NEXT_TAG" =~ $pattern ]] || { echo "Invalid version tag"; exit 1; }
+            if [[ -n "$NEXT_TAG" ]]; then
+              git merge-base --is-ancestor "refs/tags/$PREVIOUS_TAG^{commit}" HEAD || {
+                echo "Previous release tag is not reachable from master"
+                exit 1
+              }
+            fi
+            sha=$(git rev-parse HEAD)
+            tag=$NEXT_TAG
+            retry=false
+          fi
+          printf 'tag=%s\nsha=%s\nretry=%s\n' "$tag" "$sha" "$retry" >> "$GITHUB_OUTPUT"
 
   checks:
     needs: plan
@@ -50,12 +84,13 @@ jobs:
         with:
           ref: ${{ needs.plan.outputs.sha }}
           fetch-depth: 0
+          persist-credentials: false
       - name: Set local version tag
         if: needs.plan.outputs.retry != 'true'
         env:
           RELEASE_TAG: ${{ needs.plan.outputs.tag }}
         run: git tag "$RELEASE_TAG"
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8dfc9ca0e0 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.14"
       - name: Build and verify distribution
@@ -81,8 +116,6 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ needs.plan.outputs.sha }}
       - name: Push release tag
         env:
           RELEASE_TAG: ${{ needs.plan.outputs.tag }}

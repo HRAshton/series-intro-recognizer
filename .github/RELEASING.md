@@ -11,8 +11,9 @@ GitHub auto-merge. Renovate's schedule controls when it proposes updates;
 an eligible PR can merge later.
 
 Pushes to `master` run checks. The PyPI workflow runs on Thursdays at 09:17 UTC
-or manually from `master` in GitHub Actions. It compares commits against the
-highest reachable stable `vX.Y.Z` tag. A `feat` bumps minor, `fix` and `perf`
+or manually from `master` in GitHub Actions. The GitHub Tag Action calculates
+the next version from the repository's latest stable `vX.Y.Z` tag. The workflow
+verifies that tag is reachable from `master`. A `feat` bumps minor, `fix` and `perf`
 bump patch, and a `!` or `BREAKING CHANGE:` footer on a conventional commit
 bumps major. Other types do not trigger a release by themselves. Dependency
 changes are included in the next release that is triggered.

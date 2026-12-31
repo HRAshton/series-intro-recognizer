@@ -17,14 +17,11 @@ jobs:
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
-          python - <<'PY'
-          import os
-          import re
-
-          pattern = r"^(feat|fix|perf|refactor|docs|test|ci|build|chore|style|revert)(\([^\n()]+\))?!?: .+"
-          if not re.match(pattern, os.environ["PR_TITLE"]):
-              raise SystemExit("Use a Conventional Commit title, such as fix(offsets): handle empty input")
-          PY
+          pattern='^(feat|fix|perf|refactor|docs|test|ci|build|chore|style|revert)(\([^()]+\))?!?: .+'
+          if [[ ! "$PR_TITLE" =~ $pattern ]]; then
+            echo "Use a Conventional Commit title, such as fix(offsets): handle empty input"
+            exit 1
+          fi
 
   checks:
     uses: ./.github/workflows/checks.yml
