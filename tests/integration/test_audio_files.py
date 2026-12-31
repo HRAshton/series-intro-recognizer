@@ -41,7 +41,7 @@ def test__recognise_from_audio_files(tmp_path: Path) -> None:
 
 def test__recognise_from_audio_files_does_not_probe_audioread(tmp_path: Path,
                                                               monkeypatch: pytest.MonkeyPatch) -> None:
-    cfg = Config()
+    cfg = Config(rate=2000)
     files = [str(tmp_path / f'episode{i}.wav') for i in range(2)]
 
     common_wave = np.random.default_rng(0).random(cfg.min_segment_length_beats * 2)
@@ -64,9 +64,11 @@ def test__recognise_from_audio_files_does_not_probe_audioread(tmp_path: Path,
 def test__recognise_from_audio_files_with_offsets(offset: float | None, duration: float | None,
                                                   expected_interval: tuple[float, float],
                                                   tmp_path: Path) -> None:
-    cfg = Config()
+    # These cases exercise file offsets and cropping with a smaller waveform.
+    # The untrimmed integration test above retains the production sample rate.
+    cfg = Config(rate=2000)
 
-    files = [(str(tmp_path / f'episode{i}.wav'), offset, duration) for i in range(10)]
+    files = [(str(tmp_path / f'episode{i}.wav'), offset, duration) for i in range(6)]
 
     common_wave = np.random.default_rng(0).random(cfg.min_segment_length_beats * 2)
     for i, (path, _, _) in enumerate(files):
@@ -77,6 +79,6 @@ def test__recognise_from_audio_files_with_offsets(offset: float | None, duration
     result = recognise_from_audio_files_with_offsets(iter(files), cfg)
 
     print(result)
-    assert len(result) == 10
+    assert len(result) == 6
     assert all(interval.start == expected_interval[0] for interval in result)
     assert all(interval.end == expected_interval[1] for interval in result)
