@@ -58,16 +58,16 @@ def _find_offsets_for_episode[AudioT](idx1: int, audio1: AudioT, idx2: int, audi
 
 
 def _find_offsets_for_episodes[AudioT](audios: Iterator[np.ndarray[Any, np.dtype[np.float64]]],
-                                      cfg: Config, backend: CorrelationBackend[AudioT]) -> dict[int, list[Interval]]:
+                                      cfg: Config, backend: CorrelationBackend[AudioT]) -> dict[int, dict[int, Interval]]:
     pairs = iterate_with_cache(map(backend.prepare_audio, audios), cfg.series_window)
-    results: dict[int, list[Interval]] = {}
+    results: dict[int, dict[int, Interval]] = {}
     for pair1, pair2 in pairs:
         idx1, audio1 = pair1
         idx2, audio2 = pair2
         logger.info('Processing %s and %s...', idx1, idx2)
 
-        results.setdefault(idx1, [])
-        results.setdefault(idx2, [])
+        results.setdefault(idx1, {})
+        results.setdefault(idx2, {})
 
         result = _find_offsets_for_episode(idx1, audio1, idx2, audio2, cfg, backend)
         if result is None:
@@ -80,21 +80,21 @@ def _find_offsets_for_episodes[AudioT](audios: Iterator[np.ndarray[Any, np.dtype
                            result[0], result[1], idx1, idx2)
             continue
 
-        results[idx1].append(result[0])
-        results[idx2].append(result[1])
+        results[idx1][idx2] = result[0]
+        results[idx2][idx1] = result[1]
 
     backend.finish_series()
 
     return results
 
 
-def _find_most_likely_offsets(offsets_by_files: dict[int, list[Interval]], cfg: Config) -> dict[int, Interval]:
+def _find_most_likely_offsets(offsets_by_files: dict[int, dict[int, Interval]], cfg: Config) -> dict[int, Interval]:
     """
     Returns the most likely offsets for each audio file.
     """
     true_offsets_by_files: dict[int, Interval] = {}
     for idx, offsets in offsets_by_files.items():
-        true_offsets_by_files[idx] = find_best_offset(offsets, cfg)
+        true_offsets_by_files[idx] = find_best_offset(list(offsets.values()), cfg)
         logger.debug('For %s: %.1f, %.1f (%.1fs)',
                      idx,
                      true_offsets_by_files[idx].start, true_offsets_by_files[idx].end,

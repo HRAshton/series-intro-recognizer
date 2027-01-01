@@ -121,6 +121,29 @@ def _find_best_interval(offsets: list[Interval], cfg: Config) -> Interval:
 
 def find_best_offset(offsets: list[Interval], cfg: Config) -> Interval:
     """
-    Returns the most likely offsets for an audio file.
+    Returns the most likely offsets for an audio file. Each input interval
+    represents a match with a different episode.
     """
+    if cfg.min_confirming_episodes > 1:
+        offsets = _confirmed_intervals(offsets, cfg)
     return _find_best_interval(offsets, cfg)
+
+
+def _confirmed_intervals(offsets: list[Interval], cfg: Config) -> list[Interval]:
+    """Find the largest group whose start and end boundaries agree.
+
+    Bound the full spread of each boundary so a chain of nearby intervals
+    cannot join otherwise unrelated matches.
+    """
+    valid = [offset for offset in offsets if math.isfinite(offset.start) and math.isfinite(offset.end)]
+    tolerance = cfg.precision_secs / 2
+    best: list[Interval] = []
+    for lower_start in valid:
+        for lower_end in valid:
+            group = [offset for offset in valid
+                     if 0 <= offset.start - lower_start.start <= tolerance
+                     and 0 <= offset.end - lower_end.end <= tolerance]
+            if len(group) > len(best):
+                best = group
+
+    return best if len(best) >= cfg.min_confirming_episodes else []
