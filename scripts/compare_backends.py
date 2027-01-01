@@ -123,7 +123,7 @@ def main() -> None:
                 cuda_seconds = record['seconds']
             else:
                 start = time.perf_counter()
-                cuda = recognise_from_audio_samples(iter(audio), cfg)
+                cuda = [tuple(row) for row in recognise_from_audio_samples(iter(audio), cfg)]
                 cuda_seconds = time.perf_counter() - start
             start = time.perf_counter()
             opencl = recognise_from_audio_samples_with_backend(iter(audio), cfg, backend)

@@ -32,7 +32,7 @@ def test_selection_contract(rows: list[list[float]], always_best: bool, expected
 
 
 def test_threshold_contract() -> None:
-    import cupy as cp  # type: ignore
+    import cupy as cp
 
     cfg = Config.preset_anime_ending()
     for values in (np.ones(20, dtype=np.float32),
