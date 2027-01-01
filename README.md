@@ -1,7 +1,7 @@
 # Series Intro Recognizer
 
 Detailed documentation is available at [Wiki](https://github.com/HRAshton/series-intro-recognizer/wiki).
-For version-to-version changes, see the [upgrade guide](docs/UPGRADING.md).
+For version-to-version changes, see the [upgrade guide](https://github.com/HRAshton/series-intro-recognizer/blob/master/docs/UPGRADING.md).
 
 Comparing episodes of a series to find the opening/endings of the series.
 
