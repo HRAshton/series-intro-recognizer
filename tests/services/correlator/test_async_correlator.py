@@ -1,8 +1,10 @@
 import cupy as cp  # type: ignore
 import numpy as np
 
+from series_intro_recognizer.backends.cupy.async_correlator import (
+    correlation_with_async_moving_window,
+)
 from series_intro_recognizer.config import Config
-from series_intro_recognizer.services.correlator.async_correlator import correlation_with_async_moving_window
 
 
 def test_return_type() -> None:

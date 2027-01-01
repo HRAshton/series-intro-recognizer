@@ -3,7 +3,10 @@ import os
 import numpy as np
 import pytest
 
-from series_intro_recognizer.backends.host_selection import best_offset_pair, find_correlation_offsets
+from series_intro_recognizer.backends.host_selection import (
+    best_offset_pair,
+    find_correlation_offsets,
+)
 from series_intro_recognizer.config import Config
 
 
@@ -22,9 +25,13 @@ def test_host_selection_rejects_empty_and_constant_correlations() -> None:
 def test_vkfft_correlations_match_cupy() -> None:
     import cupy as cp  # type: ignore
 
-    from series_intro_recognizer.backends.vkfft_backend import VkFFTBackend
-    from series_intro_recognizer.services.correlator.async_correlator import correlation_with_async_moving_window
-    from series_intro_recognizer.services.correlator.sync_correlator import correlation_with_sync_moving_window
+    from series_intro_recognizer.backends.cupy.async_correlator import (
+        correlation_with_async_moving_window,
+    )
+    from series_intro_recognizer.backends.cupy.sync_correlator import (
+        correlation_with_sync_moving_window,
+    )
+    from series_intro_recognizer.backends.vkfft.backend import VkFFTBackend
 
     cfg = Config(rate=256, async_correlator_segment_secs=.5, min_intro_length_secs=1, precision_secs=.125)
     rng = np.random.default_rng(15)
@@ -45,7 +52,7 @@ def test_vkfft_correlations_match_cupy() -> None:
 
 @pytest.mark.skipif(os.getenv('SIR_TEST_OPENCL') != '1', reason='requires an OpenCL device and optional dependencies')
 def test_vkfft_reuses_plans_across_series_and_length_buckets() -> None:
-    from series_intro_recognizer.backends.vkfft_backend import VkFFTBackend
+    from series_intro_recognizer.backends.vkfft.backend import VkFFTBackend
 
     backend = VkFFTBackend(platform_index=int(os.getenv('SIR_OPENCL_PLATFORM', '0')))
     try:

@@ -1,6 +1,7 @@
 import logging
 import os
-from typing import Iterator, Any
+from collections.abc import Iterator
+from typing import Any
 
 import numpy as np
 
@@ -110,7 +111,7 @@ def recognise_from_audio_samples(audios: Iterator[np.ndarray[Any, np.dtype[np.fl
     :param cfg: configuration
     :return: list of recognised intervals
     """
-    from series_intro_recognizer.backends.cupy_backend import CupyBackend
+    from series_intro_recognizer.backends.cupy.backend import CupyBackend
 
     return recognise_from_audio_samples_with_backend(audios, cfg, CupyBackend())
 
