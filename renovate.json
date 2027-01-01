@@ -18,13 +18,38 @@
   "automergeStrategy": "squash",
   "packageRules": [
     {
-      "matchPackageNames": ["nvidia/cuda", "python"],
+      "matchPackageNames": [
+        "nvidia/cuda"
+      ],
       "enabled": false
     },
     {
-      "matchUpdateTypes": ["patch", "minor"],
+      "matchUpdateTypes": [
+        "patch",
+        "minor"
+      ],
       "groupName": "non-major dependency updates",
       "automerge": true
+    },
+    {
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchPackageNames": [
+        "python"
+      ],
+      "matchFileNames": [
+        ".github/workflows/checks.yml"
+      ],
+      "enabled": false,
+      "description": "Maintain the compatibility matrix explicitly."
+    },
+    {
+      "matchPackageNames": [
+        "python"
+      ],
+      "automerge": false,
+      "description": "Review Python runtime upgrades against the tested matrix."
     }
   ],
   "vulnerabilityAlerts": {

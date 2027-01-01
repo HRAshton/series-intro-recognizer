@@ -70,7 +70,7 @@ jobs:
         run: git tag "$RELEASE_TAG"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: "3.14"
+          python-version: "3.15"
       - name: Build and verify distribution
         env:
           RELEASE_TAG: ${{ needs.plan.outputs.tag }}
