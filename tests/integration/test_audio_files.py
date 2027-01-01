@@ -1,6 +1,5 @@
 from pathlib import Path
 
-import audioread  # type: ignore
 import numpy as np
 import pytest
 import soundfile as sf  # type: ignore
@@ -39,7 +38,7 @@ def test__recognise_from_audio_files(tmp_path: Path) -> None:
         assert interval == testdata[0][2]
 
 
-def test__recognise_from_audio_files_does_not_probe_audioread(tmp_path: Path,
+def test__recognise_from_audio_files_reads_without_librosa_load(tmp_path: Path,
                                                               monkeypatch: pytest.MonkeyPatch) -> None:
     cfg = Config(rate=2000)
     files = [str(tmp_path / f'episode{i}.wav') for i in range(2)]
@@ -50,10 +49,10 @@ def test__recognise_from_audio_files_does_not_probe_audioread(tmp_path: Path,
         wave[cfg.min_segment_length_beats * 3:cfg.min_segment_length_beats * 5] = common_wave
         sf.write(path, wave, cfg.rate)
 
-    def fail_available_backends() -> list[type[object]]:
-        raise AssertionError('audioread backends should not be probed when loading files')
+    def fail_librosa_load(*args: object, **kwargs: object) -> None:
+        raise AssertionError('Audio files should be read directly with soundfile')
 
-    monkeypatch.setattr(audioread, 'available_backends', fail_available_backends)
+    monkeypatch.setattr('librosa.load', fail_librosa_load)
 
     result = recognise_from_audio_files(iter(files), cfg)
 
