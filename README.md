@@ -54,6 +54,10 @@ The configuration object has the following fields:
 - min_segment_length_sec: Minimum length of the intro in seconds.
 - max_segment_length_sec: Maximum length of the intro in seconds.
 - precision_secs: Precision of the correlation in seconds.
+- min_confirming_episodes: Minimum number of other episodes supporting an interval.
+  The default is 1, which preserves the original aggregation. With a value of 2
+  or more, both boundaries must agree within `precision_secs / 2` across the
+  confirming matches. An episode without enough confirmations returns NaN boundaries.
 - series_window: Number of sequential audio samples to be matched with each other.
 - offset_searcher__sequential_secs: Number of sequential 'non-intro' seconds
   that signal the end of the intro.

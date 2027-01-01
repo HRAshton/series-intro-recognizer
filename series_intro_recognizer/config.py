@@ -47,6 +47,7 @@ class Config:
         correlator_always_choose_best_score (bool): Whether to always choose the best score instead of length clusters.
         correlator_lag_tolerance_secs (float): Maximum lag difference in seconds
             for async correlator fragments to support the same candidate match.
+        min_confirming_episodes (int): Minimum number of other episodes supporting an interval.
 
     Computed Properties:
         min_segment_length_beats (int): Fragment size for the async correlator in samples.
@@ -83,7 +84,11 @@ class Config:
 
     save_intermediate_results: bool = False  # Save correlation results
 
+    min_confirming_episodes: int = 1  # Minimum number of other episodes supporting an interval
+
     def __post_init__(self) -> None:
+        if self.min_confirming_episodes < 1:
+            raise ValueError('min_confirming_episodes must be >= 1')
         if self.async_correlator_segment_secs > self.min_intro_length_secs:
             raise ValueError(
                 f'async_correlator_segment_secs ({self.async_correlator_segment_secs}) '
