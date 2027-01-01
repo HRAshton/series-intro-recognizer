@@ -3,8 +3,11 @@ import math
 import cupy as cp  # type: ignore
 import numpy as np
 
+from series_intro_recognizer.backends.cupy.correlator import (
+    _get_best_offsets_pair,
+    calculate_correlation,
+)
 from series_intro_recognizer.config import Config
-from series_intro_recognizer.services.correlator.correlator import calculate_correlation, _get_best_offsets_pair
 
 
 def _assert_cupy_row_equal(actual: cp.ndarray, expected: cp.ndarray) -> None:

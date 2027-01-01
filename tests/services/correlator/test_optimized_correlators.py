@@ -1,15 +1,20 @@
+from typing import Any
+
 import cupy as cp  # type: ignore
 import numpy as np
 import pytest
-from typing import Any
 
-from series_intro_recognizer.config import Config
-from series_intro_recognizer.services.correlator.async_correlator import correlation_with_async_moving_window
-from series_intro_recognizer.services.correlator.sync_correlator import (
+from series_intro_recognizer.backends.cupy.async_correlator import (
+    correlation_with_async_moving_window,
+)
+from series_intro_recognizer.backends.cupy.offsets_calculator import (
+    _longest_sequence_with_gaps,
+)
+from series_intro_recognizer.backends.cupy.sync_correlator import (
     _normalize_fragments,
     correlation_with_sync_moving_window,
 )
-from series_intro_recognizer.services.offsets_calculator import _longest_sequence_with_gaps
+from series_intro_recognizer.config import Config
 
 
 @pytest.mark.parametrize('length,second_length', [(128, 168), (139, 179), (256, 256), (128, 32)])

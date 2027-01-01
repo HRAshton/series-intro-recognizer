@@ -33,6 +33,10 @@ dependencies = [
 dev = [
     "pytest>=8.1.1",
 ]
+opencl = [
+    "pyopencl>=2024.1",
+    "pyvkfft>=2025.1.1",
+]
 
 [project.urls]
 Homepage = "https://github.com/HRAshton/series-intro-recognizer"

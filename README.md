@@ -114,6 +114,43 @@ recognised = recognise_from_audio_files(files, cfg)
 # [(start=0, end=28.25), (start=0, end=28.20), ...]
 ```
 
+### VkFFT / OpenCL backend
+
+CuPy remains the default. To use an OpenCL GPU, install the optional dependencies
+with `pip install ".[opencl]"` and an OpenCL driver for the device. PyVkFFT must
+be built with OpenCL support on platforms without a suitable wheel.
+
+```python
+from series_intro_recognizer.backends.vkfft_backend import VkFFTBackend
+from series_intro_recognizer.config import Config
+from series_intro_recognizer.processors.audio_files import recognise_from_audio_files_with_backend
+
+# Select the platform and device shown by pyopencl.get_platforms().
+backend = VkFFTBackend(platform_index=1, device_index=0)
+print(backend.device_name)
+intervals = recognise_from_audio_files_with_backend(iter(paths), Config(), backend)
+```
+
+Without `platform_index`, `device_index` selects a GPU from the list of GPUs
+across all platforms. Backend instances own an OpenCL queue and should be used
+sequentially. VkFFT plans and their device buffers are retained across series
+while the same backend instance is reused. Call `backend.release_cached_memory()`
+to release them when finished. `recognise_from_audio_files_with_offsets_and_backend` also accepts
+cropped inputs, with offsets relative to the crop as in the default API.
+
+To compare with CuPy on local WAV files, run
+`python -m scripts.compare_backends --platform 1 --series 1201,1203 --episodes 3`.
+Use `--save-reference baseline.json` to save the live CuPy results, then
+`--reference baseline.json` to reuse them. References and resumed reports
+require the same ordered WAV files and contents. Older references without
+fingerprints must be regenerated. Use `--out report.json --resume` to resume
+an interrupted comparison with the same inputs.
+Set `SIR_TEST_OPENCL=1` and optionally `SIR_OPENCL_PLATFORM` to enable the
+device-dependent OpenCL tests. The comparison reports boundary differences above
+1 ms. Numerical differences between FFT implementations can affect candidate
+selection, so validate on your own reference set before using this backend for
+production processing.
+
 ## Development & Contributing
 
 ### Quality Standards
