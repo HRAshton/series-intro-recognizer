@@ -113,16 +113,22 @@ class OpenCLFFT:
         self.multiply(self.queue, (n,), None, plan.fa.data, plan.fb.data, np.int32(n))
         plan.plan.ifft(plan.fa, plan.out)
 
-    def async_correlations(self, a: FloatArray, b: FloatArray, size: int, rate: int) -> FloatArray:
-        # Quantizing the plan size lets adjacent episodes reuse expensive OpenCL plans.
-        quantum = max(2, rate * 10)
-        required = len(b) + size - 1
-        length = _even_fast_length(((required + quantum - 1) // quantum) * quantum)
-        if self.async_plan is None or self.async_plan.length != length:
+    def _get_async_plan(self, required: int, rate: int) -> _Plan:
+        # Reuse a slightly larger transform across bucket boundaries. Avoid
+        # retaining a much larger plan after an unusually long recording.
+        too_large = self.async_plan is not None and self.async_plan.length > max(required * 5 // 4,
+                                                                                 required + rate * 10)
+        if self.async_plan is None or self.async_plan.length < required or too_large:
+            # Leave one second of headroom, then choose a fast FFT length.
+            # Rounding up to a fixed time bucket can select a much larger FFT.
+            length = _even_fast_length(required + max(2, rate))
             self.queue.finish()
             self.async_plan = None
             self.async_plan = _Plan(self, length)
-        plan = self.async_plan
+        return self.async_plan
+
+    def async_correlations(self, a: FloatArray, b: FloatArray, size: int, rate: int) -> FloatArray:
+        plan = self._get_async_plan(len(b) + size - 1, rate)
         self._upload(plan.b, b)
         plan.plan.fft(plan.b, plan.fb)
         starts = np.arange((len(a) + size - 1) // size) * size

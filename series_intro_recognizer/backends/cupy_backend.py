@@ -63,3 +63,6 @@ class CupyBackend:
 
     def release_cached_memory(self) -> None:
         cp.get_default_memory_pool().free_all_blocks()
+
+    def finish_series(self) -> None:
+        self.release_cached_memory()

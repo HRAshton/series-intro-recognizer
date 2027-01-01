@@ -22,7 +22,7 @@ class RecordingBackend:
         self.pairs.append((idx1, idx2))
         return PairOffsets((0, 60), (2.0, 32.0, 3.0, 33.0))
 
-    def release_cached_memory(self) -> None:
+    def finish_series(self) -> None:
         self.released = True
 
 

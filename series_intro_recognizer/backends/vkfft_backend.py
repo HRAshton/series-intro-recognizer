@@ -70,4 +70,9 @@ class VkFFTBackend:
         return PairOffsets(indices, seconds)
 
     def release_cached_memory(self) -> None:
+        """Release reusable FFT plans and their device buffers explicitly."""
         self.fft.release()
+
+    def finish_series(self) -> None:
+        """Complete work while keeping FFT plans available for the next series."""
+        self.fft.queue.finish()

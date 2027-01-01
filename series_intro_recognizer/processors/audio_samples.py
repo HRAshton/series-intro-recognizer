@@ -63,7 +63,7 @@ def _find_offsets_for_episodes[AudioT](audios: Iterator[np.ndarray[Any, np.dtype
     for pair1, pair2 in pairs:
         idx1, audio1 = pair1
         idx2, audio2 = pair2
-        logger.info(f'Processing %s and %s...', idx1, idx2)
+        logger.info('Processing %s and %s...', idx1, idx2)
 
         results.setdefault(idx1, [])
         results.setdefault(idx2, [])
@@ -82,7 +82,7 @@ def _find_offsets_for_episodes[AudioT](audios: Iterator[np.ndarray[Any, np.dtype
         results[idx1].append(result[0])
         results[idx2].append(result[1])
 
-    backend.release_cached_memory()
+    backend.finish_series()
 
     return results
 

@@ -41,3 +41,21 @@ def test_vkfft_correlations_match_cupy() -> None:
         np.testing.assert_allclose(sync_actual, sync_expected, rtol=3e-5, atol=3e-5)
     finally:
         backend.release_cached_memory()
+
+
+@pytest.mark.skipif(os.getenv('SIR_TEST_OPENCL') != '1', reason='requires an OpenCL device and optional dependencies')
+def test_vkfft_reuses_plans_across_series_and_length_buckets() -> None:
+    from series_intro_recognizer.backends.vkfft_backend import VkFFTBackend
+
+    backend = VkFFTBackend(platform_index=int(os.getenv('SIR_OPENCL_PLATFORM', '0')))
+    try:
+        plan = backend.fft._get_async_plan(1370, 137)
+        assert plan.length >= 1371
+        backend.finish_series()
+        assert backend.fft._get_async_plan(1371, 137) is plan
+        backend.release_cached_memory()
+        assert backend.fft.async_plan is None
+        large = backend.fft._get_async_plan(10000, 137)
+        assert backend.fft._get_async_plan(1370, 137) is not large
+    finally:
+        backend.release_cached_memory()

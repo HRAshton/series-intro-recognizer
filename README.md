@@ -133,7 +133,9 @@ intervals = recognise_from_audio_files_with_backend(iter(paths), Config(), backe
 
 Without `platform_index`, `device_index` selects a GPU from the list of GPUs
 across all platforms. Backend instances own an OpenCL queue and should be used
-sequentially. `recognise_from_audio_files_with_offsets_and_backend` also accepts
+sequentially. VkFFT plans and their device buffers are retained across series
+while the same backend instance is reused. Call `backend.release_cached_memory()`
+to release them when finished. `recognise_from_audio_files_with_offsets_and_backend` also accepts
 cropped inputs, with offsets relative to the crop as in the default API.
 
 To compare with CuPy on local WAV files, run
