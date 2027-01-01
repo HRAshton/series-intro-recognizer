@@ -140,6 +140,11 @@ cropped inputs, with offsets relative to the crop as in the default API.
 
 To compare with CuPy on local WAV files, run
 `python -m scripts.compare_backends --platform 1 --series 1201,1203 --episodes 3`.
+Use `--save-reference baseline.json` to save the live CuPy results, then
+`--reference baseline.json` to reuse them. References and resumed reports
+require the same ordered WAV files and contents. Older references without
+fingerprints must be regenerated. Use `--out report.json --resume` to resume
+an interrupted comparison with the same inputs.
 Set `SIR_TEST_OPENCL=1` and optionally `SIR_OPENCL_PLATFORM` to enable the
 device-dependent OpenCL tests. The comparison reports boundary differences above
 1 ms. Numerical differences between FFT implementations can affect candidate
